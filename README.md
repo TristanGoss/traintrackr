@@ -28,6 +28,20 @@ In reverse, LED `index` is number `24 * (index % 32) + index // 32` in that coun
 
 [uk_map_leds.csv](uk_map_leds.csv) applies this to every LED. `col_from_west` runs from 0 to 35 and `row_from_north` from 0 to 53.
 
+## Update rate
+
+Measured on firmware 3.1.25 over home Wi-Fi.
+
+Sent back to back, one new connection per frame, the board acknowledged about 7 frames/s. Median request time over 60 requests was about 120 ms whether the frame held 1 LED or 768, so sending fewer LEDs does not help.
+
+The delay is in reaching the board: pings to it averaged about 50 ms, against 2 ms to the router. Wi-Fi power saving on the board is the likely cause, but that is unconfirmed.
+
+At 5 frames/s, `count.py` counted from 1 to 100 with every number visibly shown. The rhythm is not exact: gaps between acknowledgements ranged from 100 to 310 ms around a 204 ms median. It opens each frame's connection before it is needed, so only the data crosses on the tick.
+
+```bash
+python count.py <board-ip>   # needs numpy
+```
+
 ## How this was established
 
 Indices were lit in blocks of 32 using six cycling colours, with the first LED of each block in white, and the board was photographed. LED positions and colours were extracted from the photo. 737 of the 744 non-white LEDs matched the rule, and the other 7 were low-confidence colour readings. Horizontal stripes drawn through the resulting map then appeared as clean bands on the board, which also confirms the order of the strings.
