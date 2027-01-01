@@ -6,11 +6,12 @@ Entry sites: orange pipeline terminals and cyan LNG, bright if gas is entering.
 Storage: magenta, brighter the fuller.
 Gas from abroad fades its entry to white and gas leaving fades it to red, as on the power map.
 White comets run along trunk routes in the direction of the estimated flow.
-More flow means more frequent pulses: about 50 mscm/d every 2.4 s, 20 every 4.8 s. Routes
-carrying less than 7.5 mscm/d show nothing.
+More flow means more frequent pulses: about 50 mscm/d every 2.4 s, 20 every 3.2 s, 10 every 4.8 s.
+Routes carrying less than 7.5 mscm/d show nothing.
 
-Entry and export flows are measured, and storage stock is the latest daily figure. Flows along the routes are an estimate: the network is a
-hand-drawn simplification, solved like a resistor circuit, with demand spread by population.
+Entry and export flows are measured, and storage stock is the latest daily figure. Flows along the
+routes are an estimate: the network is a hand-drawn simplification, solved like a resistor circuit,
+with demand spread by population.
 """
 
 import math
