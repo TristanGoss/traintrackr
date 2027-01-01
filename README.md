@@ -42,6 +42,26 @@ At 5 frames/s, `count.py` counted from 1 to 100 with every number visibly shown.
 python count.py <board-ip>   # needs numpy
 ```
 
+## Display modes
+
+Candidates for a future service. Each is a separate script today.
+
+| Mode | Script | State |
+|---|---|---|
+| Power grid | `show_grid.py` | works, one snapshot |
+| Clock | `clock.py` | works |
+| Aircraft time lapse | `flights.py` | parked, not interesting enough |
+
+## Clock
+
+Modelled on the Casio F-91W: day of the week with the date under it (over Scotland) and 24-hour `HH:MM` (over southern England). The time is white, the brightest; the day is blue, the date orange, and the green colon flashes once a second. It uses the host computer's local time.
+
+```bash
+python clock.py <board-ip> [seconds]   # default: until stopped
+```
+
+The positions are fixed by where the digits fit: only one patch of the board is wide enough for `HH:MM` on a line.
+
 ## Live power grid
 
 A snapshot of the British and Irish grids on the map. It needs only the standard library, and no API keys.
