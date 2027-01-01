@@ -42,15 +42,20 @@ At 5 frames/s, `count.py` counted from 1 to 100 with every number visibly shown.
 python count.py <board-ip>   # needs numpy
 ```
 
-## Display modes
+## Planned service
 
-Candidates for a future service. Each is a separate script today.
+The aim is one service that cycles between four displays. It has not been started.
 
-| Mode | Script | State |
+| Display | Drawn by | State |
 |---|---|---|
-| Power grid | `show_grid.py` | works, one snapshot |
 | Clock | `clock.py` | works |
-| Aircraft time lapse | `flights.py` | parked, not interesting enough |
+| Power grid | `show_grid.py` | works, one snapshot |
+| Mixed precipitation map | the board's own Traintrackr map | built in |
+| Sun map | the board's own Traintrackr map | built in |
+
+Still to find out: whether the LAN interface can choose between the board's own maps.
+
+Other ideas are recorded in [IDEAS.md](IDEAS.md).
 
 ## Clock
 
@@ -96,19 +101,6 @@ Contains BMRS data (c) Elexon Limited.
 - It is one snapshot. Nothing refreshes it yet.
 
 `geo.py` maps latitude and longitude to LEDs. `georef.py` derives its constants from coastlines (needs numpy, scipy and Pillow).
-
-## Aircraft time lapse (parked)
-
-`flights.py` replays one day of aircraft over the British Isles in four minutes, at 360 times real speed. It needs numpy.
-
-```bash
-python flights.py extract <day.tar.aa> <day.tar.ab> cache/flights.npz
-python flights.py replay <board-ip> cache/flights.npz [loops]
-```
-
-The archives are [adsb.lol's daily releases](https://github.com/adsblol/globe_history_2026/releases) (ODbL 1.0). A day is about 3.6 GB, and cutting it down to the British Isles took around ten minutes on one core, leaving 38 MB.
-
-Tried with 8 December 2026 and set aside: there is a little structure, but mostly it shows that the sky over the south is busy in the daytime. In real time an airliner would move only one LED every 90 seconds or so.
 
 ## How this was established
 
