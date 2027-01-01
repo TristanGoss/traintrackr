@@ -42,6 +42,41 @@ At 5 frames/s, `count.py` counted from 1 to 100 with every number visibly shown.
 python count.py <board-ip>   # needs numpy
 ```
 
+## Live power grid
+
+A snapshot of the British and Irish grids on the map. It needs only the standard library, and no API keys.
+
+```bash
+python show_grid.py <board-ip> [seconds]   # default 300
+python grid_feed.py                        # Great Britain summary
+python ie_feed.py                          # Ireland and Northern Ireland summary
+```
+
+**Generating sites** are coloured by main fuel: green wind, orange gas and oil, magenta nuclear, yellow biomass, blue hydro, cyan pumped storage. Bright is generating, dim is 1 MW or less. Batteries and solar are left out.
+
+**Flows** share one scale, so more power means more frequent pulses, from every 9.6 s below 300 MW to every 1.2 s at 6 GW. Comets show the estimated flow along two north to south routes in Britain. Each end of an undersea link fades to red if power is leaving that shore and to white if arriving.
+
+| Data | Source | What it is |
+|---|---|---|
+| British unit output | Elexon PN and BOALF | declared plan plus grid instructions, not metered |
+| British fuel mix and links | Elexon FUELINST | metered, every 5 minutes |
+| Irish unit output | SEMO report BM-163 | 15-minute schedule, not metered |
+| Irish totals (summary only) | EirGrid Smart Grid Dashboard | metered |
+| British unit locations | [chrsphr/gb-grid](https://github.com/chrsphr/gb-grid) (MIT) | downloaded into `cache/` |
+| Irish unit locations | [jimboyle/gb-power-flow](https://github.com/jimboyle/gb-power-flow) (MIT) | downloaded into `cache/` |
+
+Contains BMRS data (c) Elexon Limited.
+
+### Limits
+
+- **Internal flows are estimates.** No feed used here measures them. The flow across a line is the generation plus imports north of it, minus the demand north of it, and the regional share of demand is an assumption based roughly on population (`gb_flows.py`). On the evening of 31 December 2026 the Scotland to England figure was within 10 MW of NESO's day-ahead forecast for one half hour. That closeness was partly chance, and no other boundary has been checked.
+- The two routes are drawn with the same flow. Nothing splits it between them.
+- One LED covers about 20 km, and offshore wind farms are drawn on the nearest coast.
+- Some sites have no known location and are not drawn, mostly in Ireland and small British hydro.
+- It is one snapshot. Nothing refreshes it yet.
+
+`geo.py` maps latitude and longitude to LEDs. `georef.py` derives its constants from coastlines (needs numpy, scipy and Pillow).
+
 ## How this was established
 
 Indices were lit in blocks of 32 using six cycling colours, with the first LED of each block in white, and the board was photographed. LED positions and colours were extracted from the photo. 737 of the 744 non-white LEDs matched the rule, and the other 7 were low-confidence colour readings. Horizontal stripes drawn through the resulting map then appeared as clean bands on the board, which also confirms the order of the strings.
