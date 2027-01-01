@@ -28,11 +28,12 @@ STORES = {
     'Hill Top': ('PUBOBJ2369', 'PUBOBJ2433'),
     'Stublach': ('PUBOBJ2370', 'PUBOBJ2434'),
 }
+LNG_STOCK = 'PUBOB1859'
 SMOOTHED = 6  # readings averaged, to steady the two-minute jitter
 
 
 def british() -> dict:
-    """Return entry flows by site, exports by name, and the flow into storage."""
+    """Return entry flows by site, exports by name, the flow into storage, and demand outside power stations."""
     body = json.loads(fetch(NATIONAL_GAS))
     groups = {
         group['description']: {
@@ -49,16 +50,18 @@ def british() -> dict:
         'entry': entry,
         'exports': groups['Demand from interconnectors'],
         'injection': groups['Demand by category']['Storage Demand Flow'],
+        'other_demand': groups['Demand by category']['LDZ Offtake Flow']
+        + groups['Demand by category']['Industrial Demand Flow'],
     }
 
 
-def storage() -> dict[str, float]:
-    """Return how full each storage site is, from 0 to 1, on the latest day published."""
+def publications(ids: list[str]) -> dict[str, dict[str, float]]:
+    """Return {publication id: {gas day: value}} for the last ten days."""
     today = dt.datetime.now(dt.timezone.utc).date()
     query = {
         'fromDate': str(today - dt.timedelta(days=10)),
         'toDate': str(today),
-        'publicationIds': [publication for pair in STORES.values() for publication in pair],
+        'publicationIds': ids,
         'latestValue': 'Y',
     }
     request = urllib.request.Request(
@@ -67,16 +70,31 @@ def storage() -> dict[str, float]:
         headers={'Content-Type': 'application/json', 'User-Agent': 'traintrackr-grid'},
     )
     with urllib.request.urlopen(request, timeout=120) as response:
-        series = {
+        return {
             item['publicationId']: {day['applicableFor']: float(day['value']) for day in item['publications']}
             for item in json.load(response)
         }
-    fills = {}
+
+
+def stocks() -> dict[str, tuple[float, float]]:
+    """Return (TWh held, TWh of space free) for each storage site, on the latest day published."""
+    series = publications([publication for pair in STORES.values() for publication in pair])
+    levels = {}
     for name, (held, free) in STORES.items():
         day = max(set(series[held]) & set(series[free]))
-        capacity = series[held][day] + series[free][day]
-        fills[name] = min(max(series[held][day] / capacity, 0.0), 1.0)
-    return fills
+        levels[name] = (series[held][day] / 1e9, series[free][day] / 1e9)  # published in kWh
+    return levels
+
+
+def lng_stock() -> float:
+    """Return the TWh held in the LNG terminals' tanks."""
+    series = publications([LNG_STOCK])[LNG_STOCK]
+    return series[max(series)] / 1000  # published in GWh
+
+
+def storage() -> dict[str, float]:
+    """Return how full each storage site is, from 0 to 1."""
+    return {name: min(max(held / (held + free), 0.0), 1.0) for name, (held, free) in stocks().items()}
 
 
 def irish() -> dict:
