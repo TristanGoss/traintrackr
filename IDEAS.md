@@ -1,6 +1,6 @@
 # Ideas tried and discarded
 
-Only the power grid and the clock were kept (see the README). The code for these is not in the current tree.
+The power grid, the gas network and the clock were kept (see the README). The code for these is not in the current tree.
 
 ## Aircraft time lapse
 

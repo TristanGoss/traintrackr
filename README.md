@@ -44,12 +44,13 @@ python count.py <board-ip>   # needs numpy
 
 ## Planned service
 
-The aim is one service that cycles between four displays. It has not been started.
+The aim is one service that cycles between five displays. It has not been started.
 
 | Display | Drawn by | State |
 |---|---|---|
 | Clock | `clock.py` | works |
 | Power grid | `show_grid.py` | works, one snapshot |
+| Gas network | `show_gas.py` | works, one snapshot |
 | Mixed precipitation map | the board's own Traintrackr map | built in |
 | Sun map | the board's own Traintrackr map | built in |
 
@@ -101,6 +102,30 @@ Contains BMRS data (c) Elexon Limited.
 - It is one snapshot. Nothing refreshes it yet.
 
 `geo.py` maps latitude and longitude to LEDs. `georef.py` derives its constants from coastlines (needs numpy, scipy and Pillow).
+
+## Live gas network
+
+A snapshot of where Britain's and Ireland's gas comes from and what is in store. It needs only the standard library, and no API keys.
+
+```bash
+python show_gas.py <board-ip> [seconds]    # default 300
+python gas_feed.py                         # flows and storage summary
+```
+
+**Entry sites** are orange for pipeline terminals and cyan for LNG, bright if gas is entering. **Storage** is magenta, brighter the fuller. Gas arriving from abroad fades its entry to white and gas leaving fades it to red, as on the power map. Comets run along the trunk routes, more often for more gas; routes carrying less than 7.5 million cubic metres a day show nothing.
+
+| Data | Source | What it is |
+|---|---|---|
+| British entry and export flows | [National Gas](https://data.nationalgas.com/apis/rest-apis) instantaneous flows | measured, every 2 minutes |
+| British storage stock and space | National Gas publications | daily |
+| Irish entry flows | the feed behind [Gas Networks Ireland's](https://www.gasnetworks.ie/about/data-transparency) map | hourly, undocumented, may change without notice |
+
+### Limits
+
+- **Route flows are estimates and unchecked.** The trunk network in `show_gas.py` is a hand-drawn simplification, solved like a resistor circuit, with demand spread roughly by population. Compressors and the gas stored in the pipes are ignored.
+- Northern Ireland is not drawn, for want of a figure.
+- Where several sites are close, each storage site is moved to a neighbouring LED of its own.
+- It is one snapshot. Nothing refreshes it yet.
 
 ## How this was established
 
