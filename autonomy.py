@@ -3,9 +3,9 @@
 Run directly to print the working: python autonomy.py
 
 No electricity interconnectors, no gas pipelines from abroad, no LNG cargoes and no exports. The
-last 24 hours of demand, wind and sun are repeated indefinitely, gas plant fills the gap, and gas
-comes from British fields, storage and the LNG tanks. The answer is the time until the first
-half-hour that cannot be met, with what ran short:
+wind stays as it is now, and the daily rise and fall of demand and sun is that of the last 24 hours,
+repeated indefinitely. Gas plant fills the gap, and gas comes from British fields, storage and the
+LNG tanks. The answer is the time until the first half-hour that cannot be met, with what ran short:
 
     GAS  the stores can no longer supply fast enough
     GEN  not enough power stations, anywhere
@@ -28,7 +28,8 @@ from gb_flows import north_of_border
 
 NESO = 'https://api.neso.energy/api/3/action/'
 LIMITS = '38a18ec1-9e40-465d-93fb-301e80fd1352'  # day-ahead constraint flows and limits
-DEMAND = '177f6fa4-ae49-4182-81ea-0c6b35f26ca6'  # demand data update, for the small wind and solar
+DEMAND = '177f6fa4-ae49-4182-81ea-0c6b35f26ca6'  # demand data update, for the small solar, a day late
+EMBEDDED = 'db6c038f-98af-4570-ab60-24d71ebd0ae5'  # forecast of the small wind and solar, from now on
 
 ZONES = ('Scotland', 'North', 'South', 'South East')  # in a chain, north to south
 BOUNDARIES = ('SCOTEX', 'FLOWSTH', 'SEIMPPR23')  # NESO's names for the limits between them
@@ -85,13 +86,28 @@ def available_plant() -> tuple[dict, dict]:
 
 
 def neso(resource: str, **query) -> list[dict]:
-    """Return records from a NESO dataset, newest first."""
+    """Return records from a NESO dataset, newest first unless `sort` says otherwise."""
     query = urllib.parse.urlencode({'resource_id': resource, 'sort': '_id desc', **query})
     return json.loads(grid.fetch(f'{NESO}datastore_search?{query}'))['result']['records']
 
 
-def last_day() -> list[dict]:
-    """Return {'demand', 'wind', 'solar'} in MW for each of the last 48 half-hours, oldest first."""
+def small_wind_now(now: dt.datetime) -> float:
+    """Return the forecast MW, for the present, of the wind farms too small to be metered nationally."""
+    rows = neso(EMBEDDED, limit=100, sort='_id asc')
+
+    def distance(row: dict) -> float:
+        when = dt.datetime.fromisoformat(f"{row['DATE_GMT'][:10]}T{row['TIME_GMT']}+00:00")
+        return abs((when - now).total_seconds())
+
+    return min(rows, key=distance)['EMBEDDED_WIND_FORECAST']
+
+
+def day_ahead() -> list[dict]:
+    """Return {'demand', 'wind', 'solar'} in MW for each of the next 48 half-hours.
+
+    Demand and sun take their daily shape from the last 24 hours. Wind has no daily shape, so it
+    is held where it is now, and the figure responds as soon as the wind changes.
+    """
     now = dt.datetime.now(dt.timezone.utc)
     end = now.replace(minute=30 * (now.minute // 30), second=0, microsecond=0)
     start = end - dt.timedelta(hours=24)
@@ -104,7 +120,13 @@ def last_day() -> list[dict]:
             readings[slot][r['fuelType']].append(r['generation'])
 
     actual = neso(DEMAND, filters=json.dumps({'FORECAST_ACTUAL_INDICATOR': 'A'}), limit=48)
-    small = {r['SETTLEMENT_PERIOD']: (r['EMBEDDED_WIND_GENERATION'], r['EMBEDDED_SOLAR_GENERATION']) for r in actual}
+    solar_by_period = {r['SETTLEMENT_PERIOD']: r['EMBEDDED_SOLAR_GENERATION'] for r in actual}
+    metered_now = [r for r in rows if r['fuelType'] == 'WIND']
+    metered_now = [r['generation'] for r in sorted(metered_now, key=lambda r: r['startTime'])[-6:]]
+    metered_now = sum(metered_now) / len(metered_now)
+    # the small farms follow the large ones, so their present ratio stands in for the past day's
+    small_ratio = small_wind_now(now) / metered_now if metered_now else 0
+    wind_now = metered_now * (1 + small_ratio)
 
     day = []
     for slot in range(48):
@@ -113,9 +135,10 @@ def last_day() -> list[dict]:
             day.append(day[-1])
             continue
         _, period = grid.settlement_period(start + dt.timedelta(minutes=30 * slot + 1))
-        wind, solar = small.get(period, (0, 0))
-        demand = sum(mean.values()) + wind + solar  # imports count as positive, exports negative
-        day.append({'demand': demand, 'wind': mean.get('WIND', 0) + wind, 'solar': solar})
+        solar = solar_by_period.get(period, 0)
+        # imports count as positive and exports as negative
+        demand = sum(mean.values()) + mean.get('WIND', 0) * small_ratio + solar
+        day.append({'demand': demand, 'wind': wind_now, 'solar': solar})
     return day
 
 
@@ -219,7 +242,7 @@ def simulate(day: list, plant: dict, wind_share: dict, limits: list, gas: tuple)
 def current() -> dict:
     """Fetch everything and run the model."""
     plant, wind_share = available_plant()
-    day, limits, gas = last_day(), transfer_limits(), gas_supply()
+    day, limits, gas = day_ahead(), transfer_limits(), gas_supply()
     hours, limit = simulate(day, plant, wind_share, limits, gas)
     return {'hours': hours, 'limit': limit, 'day': day, 'plant': plant, 'wind_share': wind_share,
             'limits': limits, 'gas': gas}
@@ -230,7 +253,7 @@ def main() -> None:
     result = current()
     day, plant, (production, other, stores) = result['day'], result['plant'], result['gas']
     print('demand GW  %.1f to %.1f' % (min(h['demand'] for h in day) / 1000, max(h['demand'] for h in day) / 1000))
-    print('wind GW    %.1f to %.1f' % (min(h['wind'] for h in day) / 1000, max(h['wind'] for h in day) / 1000))
+    print('wind GW    %.1f, held' % (day[0]['wind'] / 1000))
     print('available GW by zone    ' + ''.join(f'{z:>12}' for z in ZONES))
     for group, zones in plant.items():
         print(f'  {group:22}' + ''.join(f'{zones[z] / 1000:12.1f}' for z in ZONES))

@@ -24,7 +24,7 @@ TIME_COLOUR, COLON_COLOUR, DAY_COLOUR, DATE_COLOUR = 'ffff', '3e0', '3ef', '7a00
 DAY_AT, DATE_AT, TIME_AT = (16, 15), (16, 21), (20, 40)  # top-left cell of each
 AUTONOMY_AT = (1, 32)
 LIMIT_COLOURS = {'GAS': '7a00', 'GEN': '7800', 'LDN': '780f', 'NET': '780f', None: '3e0'}
-REFRESH, STALE = 1800, 6 * 3600  # seconds between recalculations, and before a figure is dropped
+REFRESH, STALE = 300, 6 * 3600  # seconds between recalculations, and before a figure is dropped
 LEAD = 0.1  # seconds to send ahead of the tick, to cover the network delay
 DAYS = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU']
 

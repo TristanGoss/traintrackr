@@ -70,7 +70,7 @@ The positions are fixed by where the digits fit: only one patch of the board is 
 
 ### How long if cut off?
 
-Over Ireland the clock shows how long Great Britain could carry on with no electricity interconnectors, no gas from abroad and no exports, alternating with what would run short first. It is in days, or hours below two days, and is recalculated every 30 minutes. `python autonomy.py` prints the working.
+Over Ireland the clock shows how long Great Britain could carry on with no electricity interconnectors, no gas from abroad and no exports, alternating with what would run short first. It is in days, or hours below two days, and is recalculated every 5 minutes. `python autonomy.py` prints the working.
 
 | Shows | Runs short first |
 |---|---|
@@ -79,7 +79,7 @@ Over Ireland the clock shows how long Great Britain could carry on with no elect
 | `LDN`, magenta | plant in London and the South East plus transmission into it |
 | `NET`, magenta | the same, elsewhere |
 
-The assumption is that everything carries on as it has for the last 24 hours, repeated indefinitely: same demand, same wind and sun, nothing rationed. The figure therefore falls sharply in still weather, and follows a change in the weather with up to a day's lag.
+The assumption is that everything carries on as now, indefinitely and with nothing rationed. The wind stays at its current level. Demand and sun rise and fall each day as they did over the last 24 hours, so that an evening peak the system could not meet counts even if it is quiet now. The figure therefore responds to the wind within minutes, and falls sharply when it drops.
 
 It is a toy model. The grid is four zones in a chain, joined by NESO's day-ahead transfer limits. The regional shares of demand, the efficiency of gas plant (48%) and the share of St Fergus gas that is Norwegian are assumptions. Gas held in the pipes is ignored, nuclear and biomass never run out of fuel, and pumped storage never runs dry. Storage withdrawal rates are from the [2026 National Risk Assessment on Security of Gas Supply](https://assets.publishing.service.gov.uk/media/6adb6893d798ae11e9bc5c6e/National_Risk_Assessment_on_Security_of_Gas_Supply_2026.pdf). The model uses the same feeds as the power and gas maps, plus NESO's constraint limits and demand data.
 
