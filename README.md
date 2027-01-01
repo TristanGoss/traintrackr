@@ -77,6 +77,19 @@ Contains BMRS data (c) Elexon Limited.
 
 `geo.py` maps latitude and longitude to LEDs. `georef.py` derives its constants from coastlines (needs numpy, scipy and Pillow).
 
+## Aircraft time lapse (parked)
+
+`flights.py` replays one day of aircraft over the British Isles in four minutes, at 360 times real speed. It needs numpy.
+
+```bash
+python flights.py extract <day.tar.aa> <day.tar.ab> cache/flights.npz
+python flights.py replay <board-ip> cache/flights.npz [loops]
+```
+
+The archives are [adsb.lol's daily releases](https://github.com/adsblol/globe_history_2026/releases) (ODbL 1.0). A day is about 3.6 GB, and cutting it down to the British Isles took around ten minutes on one core, leaving 38 MB.
+
+Tried with 8 December 2026 and set aside: there is a little structure, but mostly it shows that the sky over the south is busy in the daytime. In real time an airliner would move only one LED every 90 seconds or so.
+
 ## How this was established
 
 Indices were lit in blocks of 32 using six cycling colours, with the first LED of each block in white, and the board was photographed. LED positions and colours were extracted from the photo. 737 of the 744 non-white LEDs matched the rule, and the other 7 were low-confidence colour readings. Horizontal stripes drawn through the resulting map then appeared as clean bands on the board, which also confirms the order of the strings.
