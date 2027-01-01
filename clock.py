@@ -11,12 +11,11 @@ that colour: orange GAS, red GEN (power stations), magenta LDN (London) or NET (
 """
 
 import datetime as dt
-import sys
 import threading
 import time
 
 import autonomy
-from board import N_LEDS, build_request, connect, read_reply
+from board import N_LEDS, arguments, build_request, connect, read_reply
 from geo import load_cells
 
 # the time is the brightest thing on the board; the rest is dimmer
@@ -107,10 +106,8 @@ def face(cells: dict, now: dt.datetime, latest: dict) -> list[str]:
 
 def main() -> None:
     """Send a new face every half second."""
-    if len(sys.argv) < 2:
-        sys.exit(__doc__)
-    host = sys.argv[1]
-    end = time.time() + float(sys.argv[2]) if len(sys.argv) > 2 else float('inf')
+    host, seconds = arguments(__doc__, float('inf'))
+    end = time.time() + seconds
     cells = load_cells()
     sock = None
     latest = {}

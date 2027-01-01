@@ -17,10 +17,13 @@ assumptions. Nothing is rationed, and nuclear and biomass never run out of fuel.
 """
 
 import datetime as dt
+import functools
 import itertools
 import json
+import time
 import urllib.parse
 from collections import defaultdict
+from collections.abc import Callable
 
 import gas_feed
 import grid_feed as grid
@@ -45,6 +48,20 @@ WITHDRAWAL = {'Aldbrough': 29.9, 'Hornsea': 6.4, 'Hatfield Moor': 1.8, 'Humbly G
               'Hill Top': 13.3, 'Stublach': 27.3, 'Rough': 8.0, 'Hole House Farm': 2.0}
 LNG_SEND_OUT = 155  # mscm/d, the three terminals' annual capacity spread over days
 HORIZON = 48 * 365  # half-hours; beyond a year, call it indefinite
+NO_LIMIT = 10000  # MW: appears to mark a half-hour for which NESO set no limit on a boundary
+
+
+def hourly(function: Callable) -> Callable:
+    """Call `function` at most once an hour, and otherwise repeat its last answer."""
+    kept = {}
+
+    @functools.wraps(function)
+    def wrapper() -> object:
+        if not kept or time.monotonic() - kept['at'] > 3600:
+            kept.update(value=function(), at=time.monotonic())
+        return kept['value']
+
+    return wrapper
 
 
 def zone_of(lat: float, lon: float) -> str:
@@ -56,33 +73,34 @@ def zone_of(lat: float, lon: float) -> str:
     return 'South East' if lat < 52.0 and lon > -0.7 else 'South'
 
 
-def available_plant() -> tuple[dict, dict]:
-    """Return {fuel group: {zone: MW declared available now}} and where the wind is."""
+def available_plant() -> dict:
+    """Return {fuel group: {zone: MW declared available now}}."""
     now = dt.datetime.now(dt.timezone.utc)
     day, period = grid.settlement_period(now)
     declared = grid.api(f'/balancing/physical/all?dataset=MELS&settlementDate={day}&settlementPeriod={period}')
     declared.sort(key=lambda r: (r.get('notificationTime') or '', r.get('notificationSequence') or 0))
-    limit = {}
-    for segment in declared:
-        if grid.parse_time(segment['timeFrom']) <= now <= grid.parse_time(segment['timeTo']):
-            limit[segment['nationalGridBmUnit']] = grid.level_at(segment, now)
-
     places = grid.unit_locations()
     groups = {'CCGT': 'gas', 'OCGT': 'gas', 'BIOMASS': 'biomass', 'NUCLEAR': 'nuclear', 'NPSHYD': 'hydro',
               'PS': 'pumped'}
     plant = defaultdict(lambda: defaultdict(float))
-    for unit, megawatts in limit.items():
+    for unit, megawatts in grid.in_force(declared, now).items():
         info = places.get(unit)
         if info and info['fuel'] in groups and info['lat'] is not None:
             plant[groups[info['fuel']]][zone_of(info['lat'], info['lon'])] += max(megawatts, 0)
+    return plant
 
+
+@hourly
+def wind_shares() -> dict[str, float]:
+    """Return the share of the metered wind now coming from each zone."""
+    places = grid.unit_locations()
     wind = defaultdict(float)
-    for unit, megawatts in grid.unit_levels(now).items():
+    for unit, megawatts in grid.unit_levels(dt.datetime.now(dt.timezone.utc)).items():
         info = places.get(unit)
         if info and info['fuel'] == 'WIND' and info['lat'] is not None:
             wind[zone_of(info['lat'], info['lon'])] += max(megawatts, 0)
     total = sum(wind.values())
-    return plant, {zone: wind[zone] / total for zone in ZONES}
+    return {zone: wind[zone] / total for zone in ZONES}
 
 
 def neso(resource: str, **query) -> list[dict]:
@@ -102,6 +120,13 @@ def small_wind_now(now: dt.datetime) -> float:
     return min(rows, key=distance)['EMBEDDED_WIND_FORECAST']
 
 
+@hourly
+def solar_by_period() -> dict[int, float]:
+    """Return {settlement period: MW of small solar} for the latest full day published."""
+    actual = neso(DEMAND, filters=json.dumps({'FORECAST_ACTUAL_INDICATOR': 'A'}), limit=48)
+    return {r['SETTLEMENT_PERIOD']: r['EMBEDDED_SOLAR_GENERATION'] for r in actual}
+
+
 def day_ahead() -> list[dict]:
     """Return {'demand', 'wind', 'solar'} in MW for each of the next 48 half-hours.
 
@@ -111,16 +136,14 @@ def day_ahead() -> list[dict]:
     now = dt.datetime.now(dt.timezone.utc)
     end = now.replace(minute=30 * (now.minute // 30), second=0, microsecond=0)
     start = end - dt.timedelta(hours=24)
-    stamp = '%Y-%m-%dT%H:%MZ'
-    rows = grid.api(f'/datasets/FUELINST?publishDateTimeFrom={start:{stamp}}&publishDateTimeTo={end:{stamp}}')
+    rows = grid.fuelinst(start, end)
     readings = defaultdict(lambda: defaultdict(list))
     for r in rows:
         slot = int((grid.parse_time(r['startTime']) - start) / dt.timedelta(minutes=30))
         if 0 <= slot < 48:
             readings[slot][r['fuelType']].append(r['generation'])
 
-    actual = neso(DEMAND, filters=json.dumps({'FORECAST_ACTUAL_INDICATOR': 'A'}), limit=48)
-    solar_by_period = {r['SETTLEMENT_PERIOD']: r['EMBEDDED_SOLAR_GENERATION'] for r in actual}
+    sunshine = solar_by_period()
     metered_now = [r for r in rows if r['fuelType'] == 'WIND']
     metered_now = [r['generation'] for r in sorted(metered_now, key=lambda r: r['startTime'])[-6:]]
     metered_now = sum(metered_now) / len(metered_now)
@@ -135,19 +158,22 @@ def day_ahead() -> list[dict]:
             day.append(day[-1])
             continue
         _, period = grid.settlement_period(start + dt.timedelta(minutes=30 * slot + 1))
-        solar = solar_by_period.get(period, 0)
+        solar = sunshine.get(period, 0)
         # imports count as positive and exports as negative
         demand = sum(mean.values()) + mean.get('WIND', 0) * small_ratio + solar
         day.append({'demand': demand, 'wind': wind_now, 'solar': solar})
     return day
 
 
+@hourly
 def transfer_limits() -> list[float]:
     """Return the typical current limit, MW, on each boundary."""
-    rows = neso(LIMITS, limit=5000)
+    # 800 rows is several days of these three
+    rows = neso(LIMITS, limit=800, filters=json.dumps({'Constraint Group': list(BOUNDARIES)}))
     limits = []
     for name in BOUNDARIES:
         values = sorted(float(r['Limit_MW']) for r in rows if r['Constraint Group'] == name and r['Limit_MW'])
+        values = [v for v in values if v != NO_LIMIT] or values
         limits.append(values[len(values) // 2])
     return limits
 
@@ -190,13 +216,20 @@ def dispatch(half_hour: dict, plant: dict, wind_share: dict, limits: list[float]
     return max(required - sum(plant['biomass'].values()), 0), failure
 
 
+@hourly
+def gas_stores() -> dict[str, list[float]]:
+    """Return {store: [TWh held, greatest withdrawal in mscm/d]}."""
+    sites, lng = gas_feed.stocks()
+    stores = {name: [held, WITHDRAWAL[name]] for name, (held, _) in sites.items()}
+    stores['LNG tanks'] = [lng, LNG_SEND_OUT]
+    return stores
+
+
 def gas_supply() -> tuple[float, float, dict]:
     """Return British production and non-power demand in mscm/d, and {store: [TWh, mscm/d]}."""
     state = gas_feed.british()
     production = sum(flow for site, flow in state['entry'].items() if site.startswith(BRITISH_TERMINALS))
-    stores = {name: [held, WITHDRAWAL[name]] for name, (held, _) in gas_feed.stocks().items()}
-    stores['LNG tanks'] = [gas_feed.lng_stock(), LNG_SEND_OUT]
-    return production - NORWEGIAN_AT_ST_FERGUS, state['other_demand'], stores
+    return production - NORWEGIAN_AT_ST_FERGUS, state['other_demand'], gas_stores()
 
 
 def draw_down(stores: dict, wanted: float) -> bool:
@@ -241,7 +274,7 @@ def simulate(day: list, plant: dict, wind_share: dict, limits: list, gas: tuple)
 
 def current() -> dict:
     """Fetch everything and run the model."""
-    plant, wind_share = available_plant()
+    plant, wind_share = available_plant(), wind_shares()
     day, limits, gas = day_ahead(), transfer_limits(), gas_supply()
     hours, limit = simulate(day, plant, wind_share, limits, gas)
     return {'hours': hours, 'limit': limit, 'day': day, 'plant': plant, 'wind_share': wind_share,

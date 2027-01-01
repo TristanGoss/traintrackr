@@ -14,25 +14,12 @@ hand-drawn simplification, solved like a resistor circuit, with demand spread by
 """
 
 import math
-import sys
 from collections import defaultdict
 
 import gas_feed
-from board import N_LEDS, build_request, play
+from board import arguments, loop
+from effects import CYCLE, FPS, PULSE, SLOWEST, SPEED, blend, breathe, comet, compose, line_of_cells, period
 from geo import load_cells, nearest_cell
-from show_grid import (
-    ARRIVING,
-    CYCLE,
-    FPS,
-    LEAVING,
-    PULSE,
-    SLOWEST,
-    SPEED,
-    blend,
-    line_of_cells,
-    period,
-    swell,
-)
 
 # kind: (bright, dim) in RGB565, in order of which wins when sites share an LED
 COLOURS = {'pipe': ('7a00', '2080'), 'lng': ('3ef', '104')}
@@ -165,18 +152,22 @@ IRISH_EDGES = [
 ]
 
 
+def conductance(nodes: dict, a: str, b: str) -> float:
+    """Return the conductance of the pipe between two nodes: one over its length."""
+    (lat_a, lon_a), (lat_b, lon_b) = nodes[a][0], nodes[b][0]
+    return 1 / math.hypot(lat_a - lat_b, (lon_a - lon_b) * math.cos(math.radians(lat_a)))
+
+
 def potentials(nodes: dict, edges: list, injection: dict) -> dict[str, float]:
     """Solve the resistor network: resistance is length, and injections are currents summing to zero."""
     names = list(nodes)[1:]  # the first node is earth
     matrix = {a: {b: 0.0 for b in names} for a in names}
     for a, b, _ in edges:
-        (lat_a, lon_a), (lat_b, lon_b) = nodes[a][0], nodes[b][0]
-        conductance = 1 / math.hypot(lat_a - lat_b, (lon_a - lon_b) * math.cos(math.radians(lat_a)))
         for here, there in ((a, b), (b, a)):
             if here in matrix:
-                matrix[here][here] += conductance
+                matrix[here][here] += conductance(nodes, a, b)
                 if there in matrix:
-                    matrix[here][there] -= conductance
+                    matrix[here][there] -= conductance(nodes, a, b)
     right = {n: injection.get(n, 0.0) for n in names}
     for i, pivot in enumerate(names):  # Gaussian elimination
         for row in names[i + 1 :]:
@@ -204,9 +195,7 @@ def route_flows(nodes: dict, edges: list, supply: dict, exports: dict, storing: 
     level = potentials(nodes, edges, injection)
     flows = []
     for a, b, via in edges:
-        (lat_a, lon_a), (lat_b, lon_b) = nodes[a][0], nodes[b][0]
-        conductance = 1 / math.hypot(lat_a - lat_b, (lon_a - lon_b) * math.cos(math.radians(lat_a)))
-        flow = (level[a] - level[b]) * conductance
+        flow = (level[a] - level[b]) * conductance(nodes, a, b)
         flows.append((a, b, via, flow) if flow >= 0 else (b, a, via[::-1], -flow))
     return sorted(flows, key=lambda f: -level[f[0]])  # upstream first
 
@@ -229,7 +218,7 @@ def route_pulses(cells: dict, nodes: dict, flows: list, clear: set) -> list[dict
             carried[cell] = flow
             for step in range(CYCLE):
                 behind = (SPEED * step - start[upstream] - k) % gap
-                frames[step][cell] = (PULSE, max(1 - behind / TAIL, behind - (gap - 1), 0.0))
+                frames[step][cell] = (PULSE, comet(behind, gap, TAIL))
     return frames
 
 
@@ -245,21 +234,6 @@ def entry_cells(cells: dict, entries: list[tuple]) -> dict:
         kind = min(active or kinds, key=order.index)
         shown[cell] = COLOURS[kind][0 if active else 1]
     return shown
-
-
-def crossing_fades(cells: dict, crossings: list[tuple]) -> list[dict]:
-    """Return, for each frame of the cycle, the fades for gas arriving (+) or leaving (-) at positions."""
-    net = defaultdict(float)
-    for position, flow in crossings:
-        net[nearest_cell(cells, *position)] += flow
-    frames = [{} for _ in range(CYCLE)]
-    for cell, flow in net.items():
-        if abs(flow) <= 0.1:
-            continue
-        length = period(flow * PERIOD_SCALE)
-        for step in range(CYCLE):
-            frames[step][cell] = (ARRIVING if flow > 0 else LEAVING, swell(step % length, length))
-    return frames
 
 
 def storage_cells(cells: dict, fills: dict, taken: set) -> dict:
@@ -295,38 +269,22 @@ def scene(cells: dict, british: dict, irish: dict, fills: dict) -> tuple[dict, l
 
     gb_flows = route_flows(BRITISH_NODES, BRITISH_EDGES, supply, exports, storing)
     ie_flows = route_flows(IRISH_NODES, IRISH_EDGES, irish_supply, {}, {})
+    arriving = defaultdict(float)
+    for position, flow in crossings:
+        arriving[nearest_cell(cells, *position)] += flow
     shown = entry_cells(cells, entries)
     shown.update(storage_cells(cells, fills, set(shown)))
     overlays = [
         route_pulses(cells, BRITISH_NODES, gb_flows, set(shown)),
         route_pulses(cells, IRISH_NODES, ie_flows, set(shown)),
-        crossing_fades(cells, crossings),
+        breathe(arriving, 0.1, PERIOD_SCALE),
     ]
     return shown, overlays, gb_flows + ie_flows
 
 
-def pictures(cells: dict, entries: dict, overlays: list) -> list[list[str]]:
-    """Return one cycle of frames as RGB565 values."""
-    base = ['0'] * N_LEDS
-    for cell, colour in entries.items():
-        base[cells[cell]] = colour
-    frames = []
-    for step in range(CYCLE):
-        values = base.copy()
-        for overlay in overlays:
-            for cell, (colour, strength) in overlay[step].items():
-                values[cells[cell]] = blend(values[cells[cell]], colour, strength)
-        frames.append(values)
-    return frames
-
-
 def main() -> None:
     """Fetch the flows once and animate them."""
-    if len(sys.argv) < 2:
-        sys.exit(__doc__)
-    host = sys.argv[1]
-    seconds = float(sys.argv[2]) if len(sys.argv) > 2 else 300
-
+    host, seconds = arguments(__doc__)
     cells = load_cells()
     british, irish, fills = gas_feed.british(), gas_feed.irish(), gas_feed.storage()
     entries, overlays, flows = scene(cells, british, irish, fills)
@@ -335,10 +293,7 @@ def main() -> None:
     for upstream, downstream, _, flow in sorted(flows, key=lambda f: -f[3]):
         print(f'  {upstream:>13} to {downstream:13}{flow:6.1f} mscm/d', flush=True)
 
-    cycle = [build_request(host, values) for values in pictures(cells, entries, overlays)]
-    frames = (cycle * (int(seconds * FPS) // CYCLE + 1))[: int(seconds * FPS)]
-    acks, retries = play(host, frames, FPS)
-    print(f'sent {len(acks)} frames with {retries} retries')
+    loop(host, compose(cells, entries, overlays), FPS, seconds)
 
 
 if __name__ == '__main__':

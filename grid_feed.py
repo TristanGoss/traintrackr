@@ -10,6 +10,7 @@ Contains BMRS data (c) Elexon Limited.
 """
 
 import datetime as dt
+import functools
 import json
 import re
 import urllib.request
@@ -36,9 +37,12 @@ INTERCONNECTORS = {
 }
 
 
-def fetch(url: str) -> bytes:
-    """GET a public URL."""
-    request = urllib.request.Request(url, headers={'User-Agent': 'traintrackr-grid'})
+def fetch(url: str, body: dict | None = None) -> bytes:
+    """GET a public URL, or POST `body` to it as JSON."""
+    headers, data = {'User-Agent': 'traintrackr-grid'}, None
+    if body is not None:
+        headers['Content-Type'], data = 'application/json', json.dumps(body).encode()
+    request = urllib.request.Request(url, data=data, headers=headers)
     with urllib.request.urlopen(request, timeout=60) as response:
         return response.read()
 
@@ -87,6 +91,15 @@ def level_at(segment: dict, now: dt.datetime) -> float:
     return segment['levelFrom'] + fraction * (segment['levelTo'] - segment['levelFrom'])
 
 
+def in_force(segments: list[dict], now: dt.datetime) -> dict[str, float]:
+    """Return {unit id: MW now}. Where segments overlap, the later in the list wins."""
+    return {
+        s['nationalGridBmUnit']: level_at(s, now)
+        for s in segments
+        if parse_time(s['timeFrom']) <= now <= parse_time(s['timeTo'])
+    }
+
+
 def unit_levels(now: dt.datetime) -> dict[str, float]:
     """Return {unit id: MW now} from PNs, overridden by the latest acceptance in force."""
     day, period = settlement_period(now)
@@ -95,13 +108,10 @@ def unit_levels(now: dt.datetime) -> dict[str, float]:
     acceptances = api(f'/balancing/acceptances/all?{query}')
     acceptances.sort(key=lambda a: (a['acceptanceTime'], a['acceptanceNumber']))
 
-    levels = {}
-    for segment in notifications + acceptances:
-        if parse_time(segment['timeFrom']) <= now <= parse_time(segment['timeTo']):
-            levels[segment['nationalGridBmUnit']] = level_at(segment, now)
-    return levels
+    return in_force(notifications + acceptances, now)
 
 
+@functools.cache
 def unit_locations() -> dict[str, dict]:
     """Return {unit id: name, fuel, lat, lon} from the gb-grid reference table."""
     units = {}
@@ -119,17 +129,22 @@ def unit_locations() -> dict[str, dict]:
     return units
 
 
+@functools.cache
 def capacities() -> dict[str, float]:
     """Return {unit id: registered generation capacity in MW}."""
     rows = json.loads(cached('bmunits.json', f'{ELEXON}/reference/bmunits/all'))
     return {r['nationalGridBmUnit']: float(r['generationCapacity'] or 0) for r in rows if r['nationalGridBmUnit']}
 
 
+def fuelinst(start: dt.datetime, end: dt.datetime) -> list[dict]:
+    """Return the five-minute national MW by fuel type published between two times."""
+    stamp = '%Y-%m-%dT%H:%MZ'
+    return api(f'/datasets/FUELINST?publishDateTimeFrom={start:{stamp}}&publishDateTimeTo={end:{stamp}}')
+
+
 def fuel_mix(now: dt.datetime) -> dict[str, float]:
     """Return the latest national MW by fuel type. Interconnectors are positive when importing."""
-    stamp = '%Y-%m-%dT%H:%MZ'
-    start = (now - dt.timedelta(minutes=30)).strftime(stamp)
-    rows = api(f'/datasets/FUELINST?publishDateTimeFrom={start}&publishDateTimeTo={now.strftime(stamp)}')
+    rows = fuelinst(now - dt.timedelta(minutes=30), now)
     latest = max(r['publishTime'] for r in rows)
     return {r['fuelType']: r['generation'] for r in rows if r['publishTime'] == latest}
 

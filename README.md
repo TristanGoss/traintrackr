@@ -116,7 +116,7 @@ Contains BMRS data (c) Elexon Limited.
 - Some sites have no known location and are not drawn, mostly in Ireland and small British hydro.
 - It is one snapshot. Nothing refreshes it yet.
 
-`geo.py` maps latitude and longitude to LEDs. `georef.py` derives its constants from coastlines (needs numpy, scipy and Pillow).
+`effects.py` holds the pulses, comets and fades that the power and gas maps share. `geo.py` maps latitude and longitude to LEDs. `georef.py` derives its constants from coastlines (needs numpy, scipy and Pillow).
 
 ## Live gas network
 

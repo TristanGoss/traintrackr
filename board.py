@@ -1,6 +1,7 @@
 """Send frames to the board at a steady rate."""
 
 import socket
+import sys
 import time
 
 N_LEDS = 768
@@ -46,3 +47,18 @@ def play(host: str, frames: list[bytes], fps: float) -> tuple[list[float], int]:
         sock = connect(host)
     sock.close()
     return acks, retries
+
+
+def arguments(usage: str, seconds: float = 300) -> tuple[str, float]:
+    """Read `<board-ip> [seconds]` from the command line."""
+    if len(sys.argv) < 2:
+        sys.exit(usage)
+    return sys.argv[1], float(sys.argv[2]) if len(sys.argv) > 2 else seconds
+
+
+def loop(host: str, pictures: list[list[str]], fps: float, seconds: float) -> None:
+    """Show a cycle of pictures over and over for the given time."""
+    cycle = [build_request(host, values) for values in pictures]
+    count = int(seconds * fps)
+    acks, retries = play(host, (cycle * (count // len(cycle) + 1))[:count], fps)
+    print(f'sent {len(acks)} frames with {retries} retries')

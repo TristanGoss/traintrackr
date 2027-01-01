@@ -9,7 +9,6 @@ All flows are in million standard cubic metres a day (mscm/d).
 
 import datetime as dt
 import json
-import urllib.request
 
 from grid_feed import fetch
 
@@ -64,37 +63,29 @@ def publications(ids: list[str]) -> dict[str, dict[str, float]]:
         'publicationIds': ids,
         'latestValue': 'Y',
     }
-    request = urllib.request.Request(
-        PUBLICATIONS,
-        data=json.dumps(query).encode(),
-        headers={'Content-Type': 'application/json', 'User-Agent': 'traintrackr-grid'},
-    )
-    with urllib.request.urlopen(request, timeout=120) as response:
-        return {
-            item['publicationId']: {day['applicableFor']: float(day['value']) for day in item['publications']}
-            for item in json.load(response)
-        }
+    return {
+        item['publicationId']: {day['applicableFor']: float(day['value']) for day in item['publications']}
+        for item in json.loads(fetch(PUBLICATIONS, query))
+    }
 
 
-def stocks() -> dict[str, tuple[float, float]]:
-    """Return (TWh held, TWh of space free) for each storage site, on the latest day published."""
-    series = publications([publication for pair in STORES.values() for publication in pair])
-    levels = {}
+def stocks() -> tuple[dict[str, tuple[float, float]], float]:
+    """Return {storage site: (TWh held, TWh of space free)} and the TWh in the LNG terminals' tanks.
+
+    Both are for the latest day published.
+    """
+    series = publications([LNG_STOCK, *(publication for pair in STORES.values() for publication in pair)])
+    sites = {}
     for name, (held, free) in STORES.items():
         day = max(set(series[held]) & set(series[free]))
-        levels[name] = (series[held][day] / 1e9, series[free][day] / 1e9)  # published in kWh
-    return levels
-
-
-def lng_stock() -> float:
-    """Return the TWh held in the LNG terminals' tanks."""
-    series = publications([LNG_STOCK])[LNG_STOCK]
-    return series[max(series)] / 1000  # published in GWh
+        sites[name] = (series[held][day] / 1e9, series[free][day] / 1e9)  # published in kWh
+    lng = series[LNG_STOCK]
+    return sites, lng[max(lng)] / 1000  # published in GWh
 
 
 def storage() -> dict[str, float]:
     """Return how full each storage site is, from 0 to 1."""
-    return {name: min(max(held / (held + free), 0.0), 1.0) for name, (held, free) in stocks().items()}
+    return {name: min(max(held / (held + free), 0.0), 1.0) for name, (held, free) in stocks()[0].items()}
 
 
 def irish() -> dict:
